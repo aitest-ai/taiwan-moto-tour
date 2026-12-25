@@ -37,11 +37,15 @@ class FormosaRealMotoApp {
 
     this._initUI();
     this._bindControls();
-    this._restoreSavedApiKey();
-
-    // 預先載入首站 (蘇花清水斷崖或台北 101)
-    this.loadStage(TAIWAN_STAGES[0], false);
+    this._bootSequence();
     this._loop();
+  }
+
+  async _bootSequence() {
+    await this._restoreSavedApiKey();
+    if (this.cesiumWorld.mode !== 'google_3dtiles') {
+      await this.loadStage(TAIWAN_STAGES[0], false);
+    }
   }
 
   _initUI() {

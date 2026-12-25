@@ -253,11 +253,11 @@ export class RealWorldMotoSimulation {
     r.torsoPivot.rotation.z = this.leanRad * 0.26;
     r.headPivot.rotation.y = -norm * 0.24; // 轉頭看向彎心
 
-    // 內側膝蓋外開磨膝 (Knee-down!)
-    const leftOpen = Math.max(0, -norm) * 0.52;
-    const rightOpen = Math.max(0, norm) * 0.52;
-    r.leftLegPivot.rotation.z = -leftOpen;
-    r.rightLegPivot.rotation.z = rightOpen;
+    // 內側膝蓋外開磨膝 (Knee-down: y<0 繞 +Z 正旋轉會往 +X 左外側打開)
+    const leftOpen = Math.max(0, -norm) * 0.48;
+    const rightOpen = Math.max(0, norm) * 0.48;
+    r.leftLegPivot.rotation.z = leftOpen;
+    r.rightLegPivot.rotation.z = -rightOpen;
   }
 
   _syncBikeTransforms() {

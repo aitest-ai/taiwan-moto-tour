@@ -149,6 +149,9 @@ export class CesiumTaiwanWorld {
       maximumLevel: 18,
     });
 
+    const isMobile = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth < 900;
+    this.isMobile = isMobile;
+
     this.viewer = new Cesium.Viewer(containerId, {
       useDefaultRenderLoop: false, // 由我們的主迴圈與 Three.js 同步算繪，零延遲零抖動！
       baseLayer: new Cesium.ImageryLayer(esriWorld),
@@ -164,7 +167,8 @@ export class CesiumTaiwanWorld {
       infoBox: false,
       selectionIndicator: false,
       shadows: false,
-      msaaSamples: 4,
+      skyBox: false, // 關閉黑色外太空星空盒，避免地平線下方出現純黑背景！
+      msaaSamples: isMobile ? 1 : 4,
       contextOptions: {
         webgl: {
           preserveDrawingBuffer: true,
@@ -182,24 +186,30 @@ export class CesiumTaiwanWorld {
     labelLayer.alpha = 0.68;
 
     const scene = this.viewer.scene;
+    scene.backgroundColor = Cesium.Color.fromCssColorString('#87ceeb'); // 自然台灣天空藍底色，徹底杜絕黑畫面！
     scene.skyAtmosphere.show = true;
     scene.fog.enabled = true;
-    scene.fog.density = 0.00018;
-    scene.globe.enableLighting = true;
+    scene.fog.density = 0.00015;
+    scene.globe.enableLighting = false; // 確保底圖在任何時段皆明亮清晰不發黑
     scene.globe.depthTestAgainstTerrain = true;
-    scene.globe.maximumScreenSpaceError = 1.6;
+    scene.globe.maximumScreenSpaceError = isMobile ? 3.0 : 1.8;
     scene.postProcessStages.fxaa.enabled = true;
 
     this.setTimeOfDay(16.2); // 預設台灣下午斜射暖陽立體光影
   }
 
   setTimeOfDay(hourLocalTaiwan) {
-    // 台灣 UTC+8 轉 UTC JulianDate
+    // 台灣 UTC+8 轉 UTC JulianDate，並同步更新背景天空色調
     const utcHour = (hourLocalTaiwan - 8 + 24) % 24;
     const h = Math.floor(utcHour);
     const m = Math.floor((utcHour - h) * 60);
     const iso = `2026-07-15T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`;
     this.viewer.clock.currentTime = Cesium.JulianDate.fromIso8601(iso);
+
+    let skyHex = '#7ec0ee';
+    if (hourLocalTaiwan >= 19 || hourLocalTaiwan < 5.5) skyHex = '#0b1329';
+    else if (hourLocalTaiwan >= 17.2 || hourLocalTaiwan < 6.8) skyHex = '#e8986b';
+    this.viewer.scene.backgroundColor = Cesium.Color.fromCssColorString(skyHex);
   }
 
   // 一鍵熱切換至 Google Photorealistic 3D Tiles (自動辨識 Cesium Ion Token `eyJ...` 或 Google Maps API Key `AIza...`)
@@ -212,39 +222,47 @@ export class CesiumTaiwanWorld {
       this.googleTileset = null;
     }
 
+    const tileOpts = {
+      showCreditsOnScreen: true,
+      // 手機版適度放寬 SSE 讓 3D 街景載入速度快 3 倍且不爆顯存！
+      maximumScreenSpaceError: this.isMobile ? 14 : 7,
+      cacheBytes: this.isMobile ? 256 * 1024 * 1024 : 512 * 1024 * 1024,
+      maximumCacheOverflowBytes: this.isMobile ? 128 * 1024 * 1024 : 512 * 1024 * 1024,
+      dynamicScreenSpaceError: true,
+      dynamicScreenSpaceErrorDensity: 0.00278,
+      dynamicScreenSpaceErrorFactor: 4.0,
+      skipLevelOfDetail: true,
+      immediatelyLoadDesiredLevelOfDetail: false,
+    };
+
     let tileset;
     if (token.startsWith('AIza')) {
-      // 直接使用 Google Maps Platform Map Tiles API Key
       tileset = await Cesium.Cesium3DTileset.fromUrl(
         `https://tile.googleapis.com/v1/3dtiles/root.json?key=${encodeURIComponent(token)}`,
-        {
-          showCreditsOnScreen: true,
-          maximumScreenSpaceError: 6,
-          preloadWhenHidden: true,
-          preferLeaves: false,
-          dynamicScreenSpaceError: true,
-          dynamicScreenSpaceErrorDensity: 0.00278,
-          dynamicScreenSpaceErrorFactor: 4.0,
-        }
+        tileOpts
       );
     } else {
-      // 使用 Cesium Ion Token 載入官方 Asset ID 2275207 (Google Photorealistic 3D Tiles)
       Cesium.Ion.defaultAccessToken = token;
-      tileset = await Cesium.Cesium3DTileset.fromIonAssetId(2275207, {
-        showCreditsOnScreen: true,
-        maximumScreenSpaceError: 6,
-        dynamicScreenSpaceError: true,
-        dynamicScreenSpaceErrorDensity: 0.00278,
-        dynamicScreenSpaceErrorFactor: 4.0,
-      });
+      tileset = await Cesium.Cesium3DTileset.fromIonAssetId(2275207, tileOpts);
     }
 
     this.viewer.scene.primitives.add(tileset);
     this.googleTileset = tileset;
     this.mode = 'google_3dtiles';
 
-    // Google 官方建議：啟用 Google 3D Tiles 時隱藏底層橢球地形避免破圖閃爍
-    this.viewer.scene.globe.show = false;
+    // 重要：在首批 3D 圖磚尚未繪製出來前先保留底層國土航拍地球，避免手機網路載入前出現空白；一旦圖磚就緒再隱藏底層橢球避免重疊！
+    this.viewer.scene.globe.show = true;
+    const checkTilesVisible = () => {
+      if (!this.googleTileset) return;
+      const stats = this.googleTileset._statistics;
+      if ((stats && stats.numberOfTilesWithContentReady > 2) || this.googleTileset.tilesLoaded) {
+        this.viewer.scene.globe.show = false;
+      } else {
+        setTimeout(checkTilesVisible, 400);
+      }
+    };
+    setTimeout(checkTilesVisible, 600);
+
     return this.mode;
   }
 
@@ -302,27 +320,44 @@ export class CesiumTaiwanWorld {
     if (this.navEntity) this.navEntity.show = visible;
   }
 
-  // 精確查詢某經緯度下的真實路面高度 (防止重機飛上行道樹、高架牌樓或隧道頂部，同時防止山道落於路面下！)
+  // 精確查詢某經緯度下的真實路面高度 (防止重機飛上行道樹/隧道頂，同時若落於 3D 圖磚地底則立即自動上浮脫困！)
   sampleRoadSurfaceHeight(lonDeg, latDeg, currentHeight, settleWindow = false) {
     if (this.mode === 'google_3dtiles' && this.googleTileset) {
-      const scene = this.viewer.scene;
-      // 剛瞬移後前 3 秒 (settleWindow) 允許較大垂直搜尋範圍 (+14m ~ -14m) 以對齊新載入的高精度街道圖磚；
-      // 正常騎乘時只從輪胎上方 +3.1m 向下探測，完美避開 4.5m+ 樹冠、5.5m+ 省道路牌龍門架與隧道頂棚！
-      const probeAbove = settleWindow ? 12.0 : 3.1;
-      const maxUpStep = settleWindow ? 11.5 : 2.85;
-      const maxDownStep = settleWindow ? -16.0 : -6.5;
+      // 若手機網路尚在下載首批 3D 實景圖磚，先維持預設高度，避免誤踩到底下相差 20m 的橢球面
+      const stats = this.googleTileset._statistics;
+      if (!stats || stats.numberOfTilesWithContentReady === 0) {
+        return currentHeight;
+      }
 
-      const origin = Cesium.Cartesian3.fromDegrees(lonDeg, latDeg, currentHeight + probeAbove);
-      const up = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(origin, new Cesium.Cartesian3());
-      const down = Cesium.Cartesian3.negate(up, new Cesium.Cartesian3());
-      const ray = new Cesium.Ray(origin, down);
+      const scene = this.viewer.scene;
       const exclude = this.navEntity ? [this.navEntity] : [];
-      const hit = scene.pickFromRay(ray, exclude);
-      if (hit && hit.position) {
-        const carto = Cesium.Cartographic.fromCartesian(hit.position);
+
+      // 第一階段：從輪胎上方 +3.1m 向下發射短射線 (低於 4.5m 樹冠、5.5m 路牌龍門架與隧道天花板)
+      const originNear = Cesium.Cartesian3.fromDegrees(lonDeg, latDeg, currentHeight + 3.1);
+      const up = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(originNear, new Cesium.Cartesian3());
+      const down = Cesium.Cartesian3.negate(up, new Cesium.Cartesian3());
+      const nearHit = scene.pickFromRay(new Cesium.Ray(originNear, down), exclude);
+
+      if (nearHit && nearHit.position) {
+        const carto = Cesium.Cartographic.fromCartesian(nearHit.position);
         if (carto && Number.isFinite(carto.height)) {
           const dh = carto.height - currentHeight;
-          if (dh > maxDownStep && dh < maxUpStep) {
+          // 輪胎下方確實有路面！平滑貼合路面起伏
+          if (dh > -12.0 && dh <= 3.1) {
+            return carto.height;
+          }
+        }
+      }
+
+      // 第二階段 (地底脫困機制！)：若輪胎下方完全沒打中任何 3D 圖磚，代表重機目前位於新載入的 Google 3D 路面「地底下」！
+      // 立即改從上方 +65m (或 sampleHeight) 向下探測真實地面並立刻將重機托上柏油路面！
+      const originHigh = Cesium.Cartesian3.fromDegrees(lonDeg, latDeg, currentHeight + 65.0);
+      const highHit = scene.pickFromRay(new Cesium.Ray(originHigh, down), exclude);
+      if (highHit && highHit.position) {
+        const carto = Cesium.Cartographic.fromCartesian(highHit.position);
+        if (carto && Number.isFinite(carto.height)) {
+          const dh = carto.height - currentHeight;
+          if (dh > -30.0 && dh < 64.0) {
             return carto.height;
           }
         }
@@ -330,12 +365,10 @@ export class CesiumTaiwanWorld {
 
       const carto = Cesium.Cartographic.fromDegrees(lonDeg, latDeg);
       const sampled = scene.sampleHeight(carto, exclude);
-      if (Number.isFinite(sampled)) {
-        const dh = sampled - currentHeight;
-        if (dh > maxDownStep && dh < maxUpStep) {
-          return sampled;
-        }
+      if (Number.isFinite(sampled) && Math.abs(sampled - currentHeight) < 80.0) {
+        return sampled;
       }
+
       return currentHeight;
     }
 

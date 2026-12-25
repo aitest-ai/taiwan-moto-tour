@@ -434,25 +434,40 @@ export function buildNextGenSuperbike() {
     clutchCover.position.set(side * 0.185, 0.42, -0.02);
     leanPivot.add(clutchCover);
 
-    // 腳踏後移組 (CNC Rearsets)
-    const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.085, 10), cncAluminumMat);
+    // 腳踏後移組 (CNC Rearsets 緊湊內收)
+    const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.065, 10), cncAluminumMat);
     peg.rotation.z = Math.PI / 2;
-    peg.position.set(side * 0.21, 0.41, -0.23);
+    peg.position.set(side * 0.165, 0.42, -0.22);
     leanPivot.add(peg);
   }
 
-  // 右側上揚六角形燒鈦尾段排氣管 + 碳纖維防燙尾蓋
+  // 碳纖維後輪內土除 (Rear Carbon Hugger)
+  const huggerGeo = createLoftedShell([
+    { z: -0.44, y: 0.48, w: 0.095, h: 0.018 },
+    { z: -0.58, y: 0.54, w: 0.112, h: 0.022 },
+    { z: -0.73, y: 0.52, w: 0.105, h: 0.016 },
+  ], 14, 18, true);
+  leanPivot.add(new THREE.Mesh(huggerGeo, carbonMat));
+
+  // 右側上揚六角形燒鈦尾段排氣管 (注意車體朝 +Z 時，車身右側為 -X！) + 真實黑洞排氣尾口
   const exhaustGroup = new THREE.Group();
-  exhaustGroup.position.set(0.195, 0.43, -0.45);
-  exhaustGroup.rotation.x = -0.34;
-  exhaustGroup.rotation.y = 0.07;
-  const mufflerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.46, 6), titaniumMat);
+  exhaustGroup.position.set(-0.175, 0.42, -0.46);
+  exhaustGroup.rotation.x = -0.32;
+  exhaustGroup.rotation.y = -0.06;
+  const mufflerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.045, 0.44, 6), titaniumMat);
   mufflerBody.rotation.x = Math.PI / 2;
   exhaustGroup.add(mufflerBody);
-  const mufflerTip = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.11, 6), carbonMat);
-  mufflerTip.rotation.x = -Math.PI / 2;
-  mufflerTip.position.z = -0.28;
-  exhaustGroup.add(mufflerTip);
+  const mufflerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.052, 0.08, 6), carbonMat);
+  mufflerCap.rotation.x = Math.PI / 2;
+  mufflerCap.position.z = -0.25;
+  exhaustGroup.add(mufflerCap);
+  const exhaustHole = new THREE.Mesh(
+    new THREE.CircleGeometry(0.028, 12),
+    new THREE.MeshBasicMaterial({ color: 0x050507 })
+  );
+  exhaustHole.rotation.y = Math.PI;
+  exhaustHole.position.z = -0.292;
+  exhaustGroup.add(exhaustHole);
   leanPivot.add(exhaustGroup);
 
   // 3. 流線放樣曲面：Panigale / R1M 風格鯊魚頭整流罩、肌肉油箱、下導流與鏤空上揚車尾
@@ -893,28 +908,30 @@ function buildArticulatedRacingRider(paintMat, accentMat, carbonMat, iridiumViso
   const rightLegPivot = new THREE.Group();
   hipGroup.add(leftLegPivot, rightLegPivot);
 
-  [[-1, leftLegPivot], [1, rightLegPivot]].forEach(([side, legPiv]) => {
-    legPiv.position.set(side * 0.12, 0.02, 0.0);
+  [(1), (-1)].forEach((side, idx) => {
+    const legPiv = idx === 0 ? leftLegPivot : rightLegPivot;
+    // 注意車頭朝 +Z 時：+X 為騎士左腿，-X 為騎士右腿！
+    legPiv.position.set(side * 0.105, 0.02, 0.0);
 
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.25, 10, 16), leatherMat);
-    thigh.position.set(side * 0.045, -0.07, 0.14);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.23, 10, 16), leatherMat);
+    thigh.position.set(side * 0.035, -0.07, 0.14);
     thigh.rotation.x = 1.15;
-    thigh.rotation.y = side * 0.18;
+    thigh.rotation.y = side * 0.14;
     legPiv.add(thigh);
 
     // 膝蓋磨塊
-    const kneeSlider = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 10), carbonMat);
-    kneeSlider.scale.set(0.55, 0.9, 1.2);
-    kneeSlider.position.set(side * 0.11, -0.14, 0.27);
+    const kneeSlider = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 10), carbonMat);
+    kneeSlider.scale.set(0.5, 0.85, 1.15);
+    kneeSlider.position.set(side * 0.095, -0.14, 0.26);
     legPiv.add(kneeSlider);
 
-    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.24, 10, 16), leatherMat);
-    calf.position.set(side * 0.075, -0.25, 0.14);
+    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.22, 10, 16), leatherMat);
+    calf.position.set(side * 0.055, -0.24, 0.13);
     calf.rotation.x = -0.68;
     legPiv.add(calf);
 
-    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.13, 8, 14), paintMat);
-    boot.position.set(side * 0.08, -0.36, 0.06);
+    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.11, 8, 14), leatherMat);
+    boot.position.set(side * 0.058, -0.34, 0.06);
     boot.rotation.x = 1.35;
     legPiv.add(boot);
   });

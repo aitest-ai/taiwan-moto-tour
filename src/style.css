@@ -695,28 +695,36 @@ kbd {
 .photo-btns { display: flex; justify-content: flex-end; gap: 10px; }
 
 #mobile-pad { display: none; }
-@media (max-width: 920px) {
-  #radar-card { width: 165px; bottom: 86px; }
-  #leaflet-minimap { width: 149px; height: 130px; }
+
+/* 支援所有觸控手機與平板 (即使瀏覽器開啟「電腦版網站」980px 寬度也必定顯示油門/煞車/壓彎觸控鍵！) */
+@media (max-width: 960px), (pointer: coarse) {
+  #radar-card { width: 168px; bottom: 92px; }
+  #leaflet-minimap { width: 152px; height: 128px; }
+  #cluster-card { bottom: 92px; padding: 8px 12px; gap: 10px; }
+  .tach-widget { width: 165px; }
+  #hud-speed { font-size: 2.2rem; }
   #mobile-pad {
     position: fixed;
     left: 12px;
     right: 12px;
-    bottom: 12px;
-    z-index: 25;
+    bottom: 14px;
+    z-index: 28;
     display: flex;
     justify-content: space-between;
     pointer-events: none;
   }
-  .pad-group { display: flex; gap: 8px; pointer-events: auto; }
+  .pad-group { display: flex; gap: 10px; pointer-events: auto; }
   .pad-btn {
-    padding: 14px 18px;
-    border-radius: 12px;
-    border: 1px solid rgba(255,255,255,0.28);
-    background: rgba(15, 23, 42, 0.84);
+    padding: 15px 22px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(255,255,255,0.32);
+    background: rgba(15, 23, 42, 0.86);
     color: #fff;
+    font-size: 0.95rem;
     font-weight: 900;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+    touch-action: none;
   }
-  .pad-btn.gas { background: rgba(234, 88, 12, 0.85); }
-  .pad-btn.brake { background: rgba(220, 38, 38, 0.8); }
+  .pad-btn.gas { background: linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(234, 88, 12, 0.9)); }
+  .pad-btn.brake { background: rgba(220, 38, 38, 0.85); }
 }
