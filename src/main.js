@@ -1,185 +1,328 @@
 import * as THREE from 'three';
-import { worldYToRealMeters } from './world/taiwanGeo.js';
-import { RoadNetwork, LANDMARKS } from './world/roadNetwork.js';
-import { buildTaiwanTerrainAndOcean } from './world/terrainBuilder.js';
-import { buildTaiwanLandmarks } from './world/taiwanLandmarks.js';
-import { buildTaiwanScenery } from './world/taiwanScenery.js';
-import { TaiwanTrafficSystem } from './world/taiwanTraffic.js';
-import { HeavyMotorcycle } from './vehicle/motorcycle.js';
-import { TaiwanAtmosphere } from './systems/atmosphere.js';
+import { CesiumTaiwanWorld } from './world/cesiumWorld.js';
+import { TAIWAN_STAGES } from './world/taiwanStages.js';
+import { TaiwanRealNavigation } from './world/navigation.js';
+import { RealWorldMotoSimulation } from './vehicle/motoSimulation.js';
 import { MotoAudioEngine } from './systems/audioEngine.js';
-import { TaiwanMapAndPassport } from './systems/minimapAndPassport.js';
+import { resolveBuiltin3DToken } from './config/builtinKey.js';
 
-class TaiwanMotoTourGame {
+const STORAGE_KEY = 'tw_moto_3d_api_key_v2';
+
+const TIME_SLOTS = [
+  { label: '☀️ 下午暖陽', hour: 16.2 },
+  { label: '🌅 黃金夕照', hour: 17.75 },
+  { label: '☀️ 晴朗正午', hour: 12.2 },
+  { label: '🌄 東岸晨曦', hour: 6.3 },
+  { label: '🌙 城市夜騎', hour: 20.5 },
+];
+
+class FormosaRealMotoApp {
   constructor() {
-    this.container = document.getElementById('canvas-container');
     this.started = false;
     this.paused = false;
-
-    // 建立 WebGLRenderer (保留繪圖緩衝以支援一鍵打卡拍紀念明信片)
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
-    });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.container.appendChild(this.renderer.domElement);
-
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(
-      64,
-      window.innerWidth / window.innerHeight,
-      0.12,
-      24000
-    );
-
-    // 1. 建立台灣環島公路網、真實 DEM 地形與海洋雲海、13大地標、街景與台灣車流
-    this.roadNetwork = new RoadNetwork();
-    const { roadMat } = this.roadNetwork.buildRoadMeshes(this.scene);
-    const { oceanUniforms } = buildTaiwanTerrainAndOcean(this.scene, this.roadNetwork);
-    this.landmarksObj = buildTaiwanLandmarks(this.scene, this.roadNetwork);
-    this.sceneryObj = buildTaiwanScenery(this.scene, this.roadNetwork);
-    this.traffic = new TaiwanTrafficSystem(this.scene, this.roadNetwork);
-
-    // 2. 建立日夜天氣大氣系統、重機物理與音效、台灣 GPS 雷達護照
-    this.atmosphere = new TaiwanAtmosphere(this.scene, roadMat, oceanUniforms);
-    this.bike = new HeavyMotorcycle(this.scene, this.roadNetwork);
-    this.audio = new MotoAudioEngine();
-    this.passport = new TaiwanMapAndPassport(this.roadNetwork, (lm) => {
-      this.teleportToLandmark(lm);
-      this.closeModals();
-    });
-
-    // 預設放置於台北 101 信義區起點
-    this.currentRegion = '台北市・信義商圈';
-    this.teleportToLandmark(LANDMARKS[0], false);
-
-    // 輸入狀態
-    this.input = {
-      throttle: false,
-      brake: false,
-      left: false,
-      right: false,
-      boost: false,
-    };
-
+    this.timeIdx = 0;
     this.toastTimer = 0;
+
+    // 1. 初始化底層 CesiumJS 1:1 真實台灣 3D 世界與上層 Three.js 次世代 PBR 重機
+    this.cesiumWorld = new CesiumTaiwanWorld('cesium-container');
+    this.motoSim = new RealWorldMotoSimulation('three-container', this.cesiumWorld);
+    this.nav = new TaiwanRealNavigation('leaflet-minimap', this.cesiumWorld);
+    this.audio = new MotoAudioEngine();
+
+    this.currentStage = TAIWAN_STAGES[0];
+    this.input = { throttle: false, brake: false, left: false, right: false, boost: false };
+
     this.clock = new THREE.Clock();
     this.elapsed = 0;
 
     this._initUI();
-    this._bindEvents();
-    this._animate();
+    this._bindControls();
+    this._restoreSavedApiKey();
+
+    // 預先載入首站 (蘇花清水斷崖或台北 101)
+    this.loadStage(TAIWAN_STAGES[0], false);
+    this._loop();
   }
 
   _initUI() {
-    const select = document.getElementById('start-landmark-select');
-    LANDMARKS.forEach((lm, idx) => {
+    const select = document.getElementById('stage-select');
+    const grid = document.getElementById('stages-grid');
+
+    TAIWAN_STAGES.forEach((st, idx) => {
       const opt = document.createElement('option');
-      opt.value = lm.id;
-      opt.textContent = `${idx + 1}. ${lm.name}（${lm.highway}｜海拔 ${lm.realElev}m）`;
+      opt.value = st.id;
+      opt.textContent = `${idx + 1}. ${st.name}（${st.badge}｜海拔 ${st.elev}m）`;
       select.appendChild(opt);
+
+      const card = document.createElement('div');
+      card.className = 'stage-card';
+      card.innerHTML = `
+        <div>
+          <h4>${idx + 1}. ${st.name}</h4>
+          <p style="margin-top:5px">${st.desc}</p>
+        </div>
+        <div class="stage-meta">
+          <span>${st.badge}｜海拔 ~${st.elev}m</span>
+          <button class="stage-go">瞬移試騎 ▶</button>
+        </div>
+      `;
+      card.querySelector('.stage-go').addEventListener('click', () => {
+        select.value = st.id;
+        this.loadStage(st, true);
+        this.closeModals();
+      });
+      grid.appendChild(card);
     });
 
     select.addEventListener('change', () => {
-      const lm = LANDMARKS.find((l) => l.id === select.value);
-      if (lm) this.teleportToLandmark(lm, false);
+      const st = TAIWAN_STAGES.find((s) => s.id === select.value);
+      if (st) this.loadStage(st, false);
     });
 
-    // 塗裝選擇按鈕
-    document.querySelectorAll('.livery-btn').forEach((btn) => {
+    // PBR 車色清漆塗裝切換
+    document.querySelectorAll('.livery-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.livery-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.livery-chip').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-        this.bike.setLiveryColor(btn.dataset.color);
+        this.motoSim.setLivery(btn.dataset.color, btn.dataset.accent);
       });
     });
 
-    // 發動引擎開始環島
-    document.getElementById('btn-start-ride').addEventListener('click', () => {
-      const lm = LANDMARKS.find((l) => l.id === select.value) || LANDMARKS[0];
+    // 金鑰顯示切換與套用按鈕
+    const keyInput = document.getElementById('api-key-input');
+    const modalKeyInput = document.getElementById('modal-api-input');
+
+    document.getElementById('btn-toggle-key-vis').addEventListener('click', (e) => {
+      const isPw = keyInput.type === 'password';
+      keyInput.type = isPw ? 'text' : 'password';
+      e.currentTarget.textContent = isPw ? '隱藏' : '顯示';
+    });
+
+    document.getElementById('btn-apply-key').addEventListener('click', () => {
+      this.apply3DTilesKey(keyInput.value);
+    });
+
+    document.getElementById('btn-modal-apply-key').addEventListener('click', () => {
+      this.apply3DTilesKey(modalKeyInput.value);
+    });
+
+    // 開始騎乘按鈕
+    document.getElementById('btn-start-game').addEventListener('click', async () => {
+      // 若使用者已在輸入框貼上金鑰但忘了按「套用」，自動幫他套用！
+      const typedKey = keyInput.value.trim();
+      if (typedKey && this.cesiumWorld.mode !== 'google_3dtiles') {
+        await this.apply3DTilesKey(typedKey);
+      }
+
       this.audio.init();
       this.started = true;
       document.getElementById('start-overlay').classList.remove('active');
       document.querySelectorAll('.hud-hidden').forEach((el) => el.classList.remove('hud-hidden'));
-      this.teleportToLandmark(lm, true);
+
+      setTimeout(() => this.nav.map.invalidateSize(), 120);
+      const st = TAIWAN_STAGES.find((s) => s.id === select.value) || TAIWAN_STAGES[0];
+      await this.loadStage(st, true);
     });
 
-    // 頂部快捷功能鈕
-    document.getElementById('btn-camera').addEventListener('click', () => this._toggleCamera());
+    // 頂部功能按鈕
+    document.getElementById('btn-cam').addEventListener('click', () => this._toggleCamera());
+    document.getElementById('btn-assist').addEventListener('click', () => this._toggleAssist());
     document.getElementById('btn-time').addEventListener('click', () => this._cycleTime());
-    document.getElementById('btn-weather').addEventListener('click', () => this._cycleWeather());
-    document.getElementById('btn-audio').addEventListener('click', () => {
+    document.getElementById('btn-sound').addEventListener('click', () => {
       this.audio.init();
       const muted = this.audio.toggleMute();
-      document.getElementById('btn-audio').textContent = muted ? '🔇 靜音' : '🔊 音效';
+      document.getElementById('btn-sound').textContent = muted ? '🔇 靜音' : '🔊 聲浪';
     });
-    document.getElementById('btn-passport').addEventListener('click', () => this.openMapModal());
-    document.getElementById('minimap-canvas').addEventListener('click', () => this.openMapModal());
-    document.getElementById('btn-photo').addEventListener('click', () => this.capturePostcard());
-    document.getElementById('btn-reset-road').addEventListener('click', () => this.bike.recenterOnRoad());
+    document.getElementById('btn-stages').addEventListener('click', () => {
+      this.paused = true;
+      document.getElementById('stages-modal').classList.remove('hidden');
+    });
+    document.getElementById('btn-snap').addEventListener('click', () => this.captureRealPhoto());
+    document.getElementById('btn-reclamp').addEventListener('click', () => this.reclampToRoad());
 
-    document.getElementById('btn-close-map').addEventListener('click', () => this.closeModals());
+    document.getElementById('btn-close-stages').addEventListener('click', () => this.closeModals());
     document.getElementById('btn-close-photo').addEventListener('click', () => this.closeModals());
-    document.getElementById('btn-resume-from-photo').addEventListener('click', () => this.closeModals());
+    document.getElementById('btn-continue-ride').addEventListener('click', () => this.closeModals());
+
+    // 全台任意地點即時搜尋
+    document.getElementById('search-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('search-input');
+      const q = inp.value.trim();
+      if (!q) return;
+      this.showToast(`🔍 正在定位台灣真實道路：「${q}」...`);
+      try {
+        const res = await this.nav.searchTaiwanPlace(q);
+        if (res) {
+          document.getElementById('hud-badge').textContent = '全台搜尋';
+          document.getElementById('hud-location').textContent = res.name;
+          document.getElementById('hud-nav-hint').textContent = res.summaryText;
+          await this.motoSim.teleportTo(res.lon, res.lat, res.headingDeg, 25);
+          this.showToast(`✅ 已抵達真實道路：${res.name}`);
+          inp.blur();
+        }
+      } catch (err) {
+        this.showToast(`⚠️ ${err.message}`);
+      }
+    });
   }
 
-  _bindEvents() {
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+  async _restoreSavedApiKey() {
+    // 優先讀取網址 hash 或使用者覆寫設定；若無則自動啟用系統內建隱碼 Google 3D 實景授權 (絕不在 input value 顯示明文)
+    let saved = localStorage.getItem(STORAGE_KEY) || '';
+    if (window.location.hash.includes('token=')) {
+      const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const hashToken = params.get('token');
+      if (hashToken) {
+        saved = hashToken.trim();
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    if (saved) {
+      await this.apply3DTilesKey(saved, false);
+    } else {
+      const builtin = resolveBuiltin3DToken();
+      if (builtin) {
+        await this.apply3DTilesKey(builtin, true);
+      }
+    }
+  }
 
-    const setKey = (code, pressed) => {
+  async apply3DTilesKey(rawKey, isBuiltinHidden = false) {
+    const key = (rawKey || '').trim();
+    const statusEl = document.getElementById('api-status-msg');
+    if (!key) {
+      statusEl.textContent = '系統已內建隱碼授權；如需改用自訂金鑰請貼上後再套用';
+      return;
+    }
+
+    statusEl.classList.remove('error');
+    statusEl.textContent = '⏳ 正在連線載入 Google Photorealistic 3D Tiles 台灣全立體建築與山海實景...';
+
+    try {
+      await this.cesiumWorld.enableGooglePhotorealistic3DTiles(key);
+      if (!isBuiltinHidden) {
+        localStorage.setItem(STORAGE_KEY, key);
+      }
+      // 不將內建隱碼寫入 DOM input value，確保前端畫面與「顯示」按鈕永遠不會外洩明文 Token！
+      document.getElementById('api-key-input').value = '';
+      document.getElementById('modal-api-input').value = '';
+
+      statusEl.textContent = '✅ 已啟用內建隱碼授權：Google Photorealistic 3D Tiles 全真 1:1 台灣立體街景連線中！';
+      document.getElementById('hud-mode-tag').textContent = 'Google 3D 全實景';
+      if (!isBuiltinHidden) {
+        this.showToast('🌍 已切換至 Google Photorealistic 3D Tiles 全立體台灣街景！');
+      }
+
+      // 重新精準貼合 Google 3D Tiles 街道高程與導航路線
+      await this.loadStage(this.currentStage, false);
+    } catch (err) {
+      statusEl.classList.add('error');
+      statusEl.textContent = `❌ 金鑰連線異常（${err.message || '請確認網路連線'}），暫以國土測繪航拍 3D 模式運行。`;
+    }
+  }
+
+  async loadStage(stage, showBanner = true) {
+    this.currentStage = stage;
+    document.getElementById('hud-badge').textContent = stage.badge;
+    document.getElementById('hud-location').textContent = stage.name;
+    document.getElementById('hud-nav-hint').textContent = '正在計算 OSRM 真實台灣道路曲線...';
+
+    // 先依預設座標預載地形
+    await this.motoSim.teleportTo(stage.lon, stage.lat, stage.heading, stage.elev);
+
+    // 呼叫 OSRM 將重機 100% 精準吸附至該條真實台灣道路中心並對齊車道切線！
+    const routeInfo = await this.nav.planRealRoadRoute(
+      stage.lon,
+      stage.lat,
+      stage.destLon,
+      stage.destLat,
+      stage.destName
+    );
+    document.getElementById('hud-nav-hint').textContent = routeInfo.summaryText;
+
+    await this.motoSim.teleportTo(
+      routeInfo.snappedLon,
+      routeInfo.snappedLat,
+      routeInfo.headingDeg ?? stage.heading,
+      stage.elev
+    );
+
+    if (showBanner) {
+      this.showToast(`📍 已抵達真實台灣座標：${stage.name}`);
+    }
+  }
+
+  async reclampToRoad() {
+    const seg = this.nav.findNearestRouteSegment(this.motoSim.lon, this.motoSim.lat);
+    if (seg && seg.distMeters < 400) {
+      await this.motoSim.teleportTo(seg.lon, seg.lat, seg.bearingDeg, this.currentStage.elev);
+    } else {
+      await this.motoSim.teleportTo(
+        this.motoSim.lon,
+        this.motoSim.lat,
+        this.motoSim.getHeadingDeg(),
+        this.currentStage.elev
+      );
+    }
+    this.showToast('🛣️ 已回正至真實道路中央並重新貼合 3D 路面');
+  }
+
+  _bindControls() {
+    const setKey = (code, down) => {
       switch (code) {
         case 'KeyW':
         case 'ArrowUp':
-          this.input.throttle = pressed;
+          this.input.throttle = down;
           break;
         case 'KeyS':
         case 'ArrowDown':
-          this.input.brake = pressed;
+          this.input.brake = down;
           break;
         case 'KeyA':
         case 'ArrowLeft':
-          this.input.left = pressed;
+          this.input.left = down;
           break;
         case 'KeyD':
         case 'ArrowRight':
-          this.input.right = pressed;
+          this.input.right = down;
           break;
         case 'ShiftLeft':
         case 'ShiftRight':
-          this.input.boost = pressed;
+          this.input.boost = down;
           break;
       }
     };
 
     window.addEventListener('keydown', (e) => {
+      // 在搜尋框或金鑰輸入框打字時不攔截按鍵
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
       if (!this.started) return;
-      setKey(e.code, true);
 
+      setKey(e.code, true);
       if (e.repeat) return;
+
       if (e.code === 'KeyC') this._toggleCamera();
+      else if (e.code === 'KeyG') this._toggleAssist();
       else if (e.code === 'KeyT') this._cycleTime();
-      else if (e.code === 'KeyG') this._cycleWeather();
-      else if (e.code === 'KeyR') this.bike.recenterOnRoad();
-      else if (e.code === 'KeyM') {
-        const modal = document.getElementById('map-modal');
-        if (modal.classList.contains('hidden')) this.openMapModal();
-        else this.closeModals();
+      else if (e.code === 'KeyN') {
+        const vis = this.nav.toggleNavRibbon();
+        this.showToast(vis ? '✨ 已開啟路面 3D 導航光帶' : '已隱藏路面 3D 導航光帶（純淨實景模式）');
+      } else if (e.code === 'KeyR') {
+        this.reclampToRoad();
+      } else if (e.code === 'KeyM') {
+        const modal = document.getElementById('stages-modal');
+        if (modal.classList.contains('hidden')) {
+          this.paused = true;
+          modal.classList.remove('hidden');
+        } else {
+          this.closeModals();
+        }
       } else if (e.code === 'KeyP') {
-        this.capturePostcard();
+        this.captureRealPhoto();
       } else if (e.code === 'KeyH') {
         this.audio.init();
         this.audio.honk();
-        this.bike.flashHighBeam();
       } else if (e.code === 'Escape') {
         this.closeModals();
       }
@@ -187,224 +330,169 @@ class TaiwanMotoTourGame {
 
     window.addEventListener('keyup', (e) => setKey(e.code, false));
 
-    // 行動裝置觸控按鈕支援
-    document.querySelectorAll('.touch-btn').forEach((btn) => {
+    document.querySelectorAll('.pad-btn').forEach((btn) => {
       const code = btn.dataset.key;
-      const onDown = (ev) => { ev.preventDefault(); setKey(code, true); };
-      const onUp = (ev) => { ev.preventDefault(); setKey(code, false); };
-      btn.addEventListener('pointerdown', onDown);
-      btn.addEventListener('pointerup', onUp);
-      btn.addEventListener('pointerleave', onUp);
-      btn.addEventListener('pointercancel', onUp);
+      const down = (ev) => { ev.preventDefault(); setKey(code, true); };
+      const up = (ev) => { ev.preventDefault(); setKey(code, false); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
     });
   }
 
   _toggleCamera() {
-    const mode = this.bike.toggleCameraMode();
-    document.getElementById('btn-camera').textContent =
-      mode === 'cockpit' ? '視角：第一人稱龍頭' : '視角：第三人稱追焦';
+    const mode = this.motoSim.toggleCameraMode();
+    document.getElementById('btn-cam').textContent =
+      mode === 'cockpit' ? '🎥 第一人稱龍頭' : '🎥 第三人稱追焦';
+  }
+
+  _toggleAssist() {
+    this.motoSim.laneAssist = !this.motoSim.laneAssist;
+    const btn = document.getElementById('btn-assist');
+    btn.textContent = `🧭 循跡輔助：${this.motoSim.laneAssist ? '開' : '關'}`;
+    btn.classList.toggle('active-pill', this.motoSim.laneAssist);
   }
 
   _cycleTime() {
-    const p = this.atmosphere.cycleTimePreset();
-    document.getElementById('btn-time').textContent = `時段：${p.label}`;
+    this.timeIdx = (this.timeIdx + 1) % TIME_SLOTS.length;
+    const slot = TIME_SLOTS[this.timeIdx];
+    this.cesiumWorld.setTimeOfDay(slot.hour);
+    document.getElementById('btn-time').textContent = slot.label;
   }
 
-  _cycleWeather() {
-    const w = this.atmosphere.cycleWeather();
-    document.getElementById('btn-weather').textContent = `天氣：${w.label}`;
-  }
-
-  teleportToLandmark(lm, checkIn = true) {
-    if (!lm?.roadPos) return;
-    // 稍微退後 18m 面向地標，讓玩家一傳送就能迎面飽覽台北101/武嶺亭/牌樓/燈塔美景！
-    const spawnPos = lm.roadPos.clone().addScaledVector(lm.roadTangent, -18);
-    const near = this.roadNetwork.getNearestSample(spawnPos.x, spawnPos.z, lm.routeId);
-    if (near) {
-      this.bike.placeAt(near.point, near.tangent, 2.8);
-    } else {
-      this.bike.placeAt(lm.roadPos, lm.roadTangent, 2.8);
-    }
-    this.currentRegion = lm.name;
-
-    if (checkIn) {
-      this.passport.markVisited(lm.id);
-      this.showLandmarkToast(lm);
-      this._updateStampCounter();
-    }
-  }
-
-  showLandmarkToast(lm) {
-    document.getElementById('toast-title').textContent = `📍 抵達：${lm.name}`;
-    document.getElementById('toast-desc').textContent = lm.desc;
-    document.getElementById('landmark-toast').classList.remove('hidden');
-    this.toastTimer = 5.5;
-  }
-
-  _updateStampCounter() {
-    document.getElementById('hud-stamps').textContent = `${this.passport.visitedIds.size} / ${LANDMARKS.length}`;
-  }
-
-  openMapModal() {
-    this.paused = true;
-    this.passport.renderPassportCards(
-      document.getElementById('landmark-list'),
-      this.bike.position,
-      this.bike.yaw
-    );
-    document.getElementById('map-modal').classList.remove('hidden');
-  }
-
-  capturePostcard() {
-    this.audio.playShutter();
-    // 立即先算繪一幀最新畫面以供擷取
-    this.renderer.render(this.scene, this.camera);
-    const alt = Math.max(2, worldYToRealMeters(this.bike.position.y));
-    const url = this.passport.createPostcardDataURL(
-      this.renderer.domElement,
-      this.currentRegion,
-      alt,
-      this.bike.odometerKm,
-      this.passport.visitedIds.size
-    );
-    document.getElementById('postcard-img').src = url;
-    document.getElementById('btn-download-photo').href = url;
-    this.paused = true;
-    document.getElementById('photo-modal').classList.remove('hidden');
+  showToast(msg) {
+    const el = document.getElementById('toast-banner');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    this.toastTimer = 4.2;
   }
 
   closeModals() {
-    document.getElementById('map-modal').classList.add('hidden');
+    document.getElementById('stages-modal').classList.add('hidden');
     document.getElementById('photo-modal').classList.add('hidden');
     this.paused = false;
   }
 
-  _checkLandmarksAndJunctions() {
-    // 1. 檢查是否接近任一台灣地標 (半徑 58m 內自動蓋章打卡！)
-    let nearestAhead = null;
-    let nearestDist = Infinity;
+  // 疊合底層 Cesium 1:1 台灣實景與上層 Three.js PBR 重機輸出高畫質紀念照
+  captureRealPhoto() {
+    this.audio.playShutter();
+    this.cesiumWorld.render();
+    this.motoSim.render();
 
-    for (const lm of LANDMARKS) {
-      if (!lm.roadPos) continue;
-      const d = this.bike.position.distanceTo(lm.roadPos);
-      if (d < 58) {
-        if (this.passport.markVisited(lm.id)) {
-          this.showLandmarkToast(lm);
-          this._updateStampCounter();
-        }
-      } else if (d < nearestDist) {
-        nearestDist = d;
-        nearestAhead = lm;
-      }
-    }
+    const out = document.createElement('canvas');
+    out.width = 1280;
+    out.height = 720;
+    const ctx = out.getContext('2d');
 
-    if (nearestAhead) {
-      const realKm = ((nearestDist * 42) / 1000).toFixed(1);
-      document.getElementById('hud-next-landmark').textContent =
-        `鄰近地標：${nearestAhead.name} (約 ${realKm} km)`;
-    }
+    const cesiumCanvas = this.cesiumWorld.viewer.scene.canvas;
+    const threeCanvas = this.motoSim.renderer.domElement;
 
-    // 2. 太魯閣中橫路口 & 西螺大橋路口：提示可轉入台8/台14甲攻頂合歡山武嶺！
-    const tarokoLM = LANDMARKS.find((l) => l.id === 'taroko');
-    const xiluoLM = LANDMARKS.find((l) => l.id === 'xiluo');
-    const promptEl = document.getElementById('junction-prompt');
+    ctx.drawImage(cesiumCanvas, 0, 0, 1280, 720);
+    ctx.drawImage(threeCanvas, 0, 0, 1280, 720);
 
-    const dTaroko = tarokoLM?.roadPos ? this.bike.position.distanceTo(tarokoLM.roadPos) : 9999;
-    const dXiluo = xiluoLM?.roadPos ? this.bike.position.distanceTo(xiluoLM.roadPos) : 9999;
+    const grad = ctx.createLinearGradient(0, 520, 0, 720);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(5,8,17,0.88)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 520, 1280, 200);
 
-    if (dTaroko < 95) {
-      promptEl.textContent = '⛰️ 太魯閣岔路：直行【台11花東海岸】｜右轉穿過牌樓【台8/台14甲 直攻合歡山武嶺 3275m】';
-      promptEl.classList.remove('hidden');
-    } else if (dXiluo < 95) {
-      promptEl.textContent = '🌉 西螺大橋岔路：直行【台61西濱風車落日大道】｜右轉東行【台14 埔里攻頂合歡山武嶺】';
-      promptEl.classList.remove('hidden');
-    } else {
-      promptEl.classList.add('hidden');
-    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(16, 16, 1248, 688);
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = '900 21px "Noto Sans TC", sans-serif';
+    ctx.fillText('FORMOSA MOTO TOUR 3D REALITY｜台灣真實地形街景重機環島', 48, 616);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 38px "Noto Sans TC", sans-serif';
+    ctx.fillText(document.getElementById('hud-location').textContent, 48, 666);
+
+    const altText = document.getElementById('hud-alt').textContent;
+    const coordText = document.getElementById('hud-coords').textContent;
+    ctx.fillStyle = '#93c5fd';
+    ctx.font = '700 20px "Chakra Petch", "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`GPS ${coordText}｜海拔 ${altText}｜里程 ${this.motoSim.odometerKm.toFixed(2)} km`, 1232, 664);
+
+    const url = out.toDataURL('image/png');
+    document.getElementById('snap-preview').src = url;
+    document.getElementById('btn-download-snap').href = url;
+    this.paused = true;
+    document.getElementById('photo-modal').classList.remove('hidden');
   }
 
-  _updateHUD(nearRoad) {
-    const speedKmh = Math.round(this.bike.getSpeedKmh());
-    document.getElementById('hud-speed').textContent = String(speedKmh);
-    document.getElementById('hud-gear').textContent = this.bike.gear === 0 ? 'N' : String(this.bike.gear);
+  _updateHUD(telemetry) {
+    document.getElementById('hud-speed').textContent = String(Math.round(telemetry.speedKmh));
+    document.getElementById('hud-gear').textContent = this.motoSim.gear === 0 ? 'N' : String(this.motoSim.gear);
+    document.getElementById('hud-rpm').style.width = `${Math.min(100, (this.motoSim.rpm / 16000) * 100)}%`;
 
-    const rpmPct = Math.min(100, (this.bike.rpm / 14000) * 100);
-    document.getElementById('hud-rpm-fill').style.width = `${rpmPct}%`;
+    const leanDegSigned = THREE.MathUtils.radToDeg(this.motoSim.leanRad);
+    document.getElementById('hud-lean').textContent = `${Math.round(Math.abs(leanDegSigned))}°`;
+    document.getElementById('lean-bar').style.transform = `rotate(${leanDegSigned}deg)`;
 
-    const leanDegSigned = THREE.MathUtils.radToDeg(this.bike.leanAngle);
-    document.getElementById('hud-lean-deg').textContent = `${Math.round(Math.abs(leanDegSigned))}°`;
-    document.getElementById('lean-indicator').style.transform = `rotate(${leanDegSigned}deg)`;
+    document.getElementById('hud-alt').textContent = `${telemetry.altitude} m`;
+    document.getElementById('hud-coords').textContent =
+      `${telemetry.lat.toFixed(4)}°N, ${telemetry.lon.toFixed(4)}°E`;
 
-    const realAlt = Math.max(2, worldYToRealMeters(this.bike.position.y));
-    document.getElementById('hud-altitude').textContent = `${realAlt} m`;
-    document.getElementById('hud-clock').textContent = this.atmosphere.getFormattedClock();
-    document.getElementById('hud-odometer').textContent = this.bike.odometerKm.toFixed(1);
+    const dirs = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+    const dStr = dirs[Math.round(telemetry.headingDeg / 45) % 8];
+    document.getElementById('hud-heading').textContent = `${dStr} ${Math.round(telemetry.headingDeg)}°`;
+    document.getElementById('hud-odo').textContent = this.motoSim.odometerKm.toFixed(2);
 
-    if (nearRoad?.sample) {
-      this.currentRegion = nearRoad.sample.region;
-      document.getElementById('hud-region-name').textContent = nearRoad.sample.region;
-      const badge = document.getElementById('hud-highway-shield');
-      badge.textContent = nearRoad.sample.highway;
-      badge.className = `tw-highway-badge ${nearRoad.sample.badgeColor}`;
-    }
-
-    // 指南針方位 (+Z 為南, -Z 為北, +X 為東, -X 為西)
-    const fwdX = Math.sin(this.bike.yaw);
-    const fwdZ = Math.cos(this.bike.yaw);
-    const degFromNorth = ((Math.atan2(fwdX, -fwdZ) * 180) / Math.PI + 360) % 360;
-    const dirs = ['北 N', '東北 NE', '東 E', '東南 SE', '南 S', '西南 SW', '西 W', '西北 NW'];
-    document.getElementById('hud-compass').textContent = dirs[Math.round(degFromNorth / 45) % 8];
-
-    this.passport.updateMinimap(this.bike.position, this.bike.yaw);
+    this.nav.updateMinimap(telemetry.lon, telemetry.lat, telemetry.headingDeg);
   }
 
-  _animate() {
-    requestAnimationFrame(() => this._animate());
-
+  _loop() {
+    requestAnimationFrame(() => this._loop());
     const dt = Math.min(0.05, this.clock.getDelta());
     this.elapsed += dt;
 
     if (!this.started) {
-      // 開場畫面：環繞台北 101 與愛車的電影級預覽運鏡
-      this.atmosphere.update(dt, this.elapsed, this.bike.position);
-      this.landmarksObj.update(dt, this.elapsed, this.atmosphere.nightFactor);
-      const orbitAngle = this.elapsed * 0.25;
-      this.camera.position.set(
-        this.bike.position.x + Math.cos(orbitAngle) * 7.5,
-        this.bike.position.y + 3.2,
-        this.bike.position.z + Math.sin(orbitAngle) * 7.5
+      // 首頁背景：隨 Google 3D Tiles 精細圖磚載入即時平滑貼合真實柏油路面，並環景運鏡展示重機與 3D 台北 101 街景
+      const h = this.cesiumWorld.sampleRoadSurfaceHeight(
+        this.motoSim.lon,
+        this.motoSim.lat,
+        this.motoSim.groundHeight,
+        true
       );
-      this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(this.bike.position.x, this.bike.position.y + 1.8, this.bike.position.z);
-      this.renderer.render(this.scene, this.camera);
+      this.motoSim.groundHeight += (h - this.motoSim.groundHeight) * Math.min(1, dt * 8);
+
+      const angle = this.elapsed * 0.28;
+      this.motoSim.camera.position.set(Math.cos(angle) * 4.2, 1.85, Math.sin(angle) * 4.2);
+      this.motoSim.camera.up.set(0, 1, 0);
+      this.motoSim.camera.lookAt(0, 0.85, 0);
+      this.motoSim.camera.updateMatrixWorld(true);
+      this.cesiumWorld.syncCameraFromThree(
+        this.motoSim.lon,
+        this.motoSim.lat,
+        this.motoSim.groundHeight,
+        this.motoSim.camera
+      );
+      this.cesiumWorld.render();
+      this.motoSim.render();
       return;
     }
 
     if (!this.paused) {
-      this.traffic.update(dt);
-      const nearRoad = this.bike.update(dt, this.input, this.traffic, this.atmosphere.nightFactor);
-      this.bike.updateCamera(this.camera, dt);
-
-      this.atmosphere.update(dt, this.elapsed, this.bike.position);
-      this.landmarksObj.update(dt, this.elapsed, this.atmosphere.nightFactor);
-      this.sceneryObj.update(this.atmosphere.nightFactor);
-      this.audio.update(this.bike.rpm, this.bike.getSpeedKmh(), this.input.throttle);
-
-      this._checkLandmarksAndJunctions();
-      this._updateHUD(nearRoad);
+      const telemetry = this.motoSim.update(dt, this.input, this.nav);
+      this.audio.update(this.motoSim.rpm, telemetry.speedKmh, this.input.throttle);
+      this._updateHUD(telemetry);
 
       if (this.toastTimer > 0) {
         this.toastTimer -= dt;
         if (this.toastTimer <= 0) {
-          document.getElementById('landmark-toast').classList.add('hidden');
+          document.getElementById('toast-banner').classList.add('hidden');
         }
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.cesiumWorld.render();
+    this.motoSim.render();
   }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  window.__taiwanMotoGame = new TaiwanMotoTourGame();
+  window.__formosaMotoApp = new FormosaRealMotoApp();
 });

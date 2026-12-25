@@ -2,212 +2,226 @@
 <html lang="zh-Hant-TW">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>台灣重機環島誌 3D｜Formosa Moto Tour</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>台灣重機環島 3D｜Google 實景次世代版 Formosa Moto Tour</title>
+
+  <!-- CesiumJS 1.126 官方引擎與樣式 (支援 Google Photorealistic 3D Tiles KTX2/Draco 硬體解碼) -->
+  <script>
+    window.CESIUM_BASE_URL = 'https://cesium.com/downloads/cesiumjs/releases/1.126/Build/Cesium/';
+  </script>
+  <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.126/Build/Cesium/Widgets/widgets.css" />
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.126/Build/Cesium/Cesium.js"></script>
+
+  <!-- Leaflet 2D 真實台灣街道雷達導航小地圖 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/src/style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
-  <div id="canvas-container"></div>
+  <!-- 底層：CesiumJS 1:1 真實台灣地球與 Google Photorealistic 3D Tiles 立體街景 -->
+  <div id="cesium-container"></div>
+  <!-- 上層：像素級同步 Three.js PBR 清漆重機、HDR 環境反射與動態車燈圖層 -->
+  <div id="three-container"></div>
 
-  <!-- 開場啟動畫面 -->
+  <!-- 開場與實景金鑰設定首頁 -->
   <div id="start-overlay" class="overlay active">
-    <div class="hero-card">
-      <div class="badge-row">
-        <span class="tw-highway-badge red">台61</span>
-        <span class="tw-highway-badge blue">台9</span>
-        <span class="tw-highway-badge blue">台11</span>
-        <span class="tw-highway-badge blue">台14甲</span>
-        <span class="tw-highway-badge brown">環島1號線</span>
+    <div class="hero-panel">
+      <div class="top-tags">
+        <span class="tag-pill gold">1:1 真實台灣比例</span>
+        <span class="tag-pill blue">Google Photorealistic 3D Tiles</span>
+        <span class="tag-pill green">內政部國土測繪正射航拍 + 真實 DEM</span>
+        <span class="tag-pill red">OSRM 真實道路導航</span>
       </div>
-      <h1>台灣重機環島誌 <span class="accent">3D</span></h1>
-      <p class="subtitle">FORMOSA GRAND MOTO TOUR — 真實台灣高程地貌 × 環島山海公路 × 擬真重機巡航</p>
 
-      <div class="feature-grid">
-        <div class="feature-item">
-          <strong>13 大真實台灣地標</strong>
-          <span>台北101、九份、清水斷崖、太魯閣、武嶺3275m、多良車站、鵝鑾鼻、西螺大橋、通霄風車落日大道</span>
+      <h1>台灣重機環島 <span class="accent">3D REALITY</span></h1>
+      <p class="hero-sub">完全參照真實台灣地形、立體建築街景與全島公路網 — 跨上公升級仿賽重機，騎遍全台山海公路</p>
+
+      <!-- Google 3D 實景授權金鑰一鍵連結區塊 -->
+      <div class="api-setup-box">
+        <div class="api-box-header">
+          <div>
+            <strong>🌍 Google Earth 等級全 3D 立體街景金鑰（強烈推薦啟用）</strong>
+            <p>支援貼上免費 <b>Cesium Ion Token（<code>eyJ...</code>，Google 帳號一鍵登入免信用卡，內建 Google 3D 實景）</b> 或 <b>Google Maps API Key（<code>AIza...</code>）</b>。未貼上時自動使用「內政部國土測繪中心真實台灣航拍 + 真實 3D 山脈高程」。</p>
+          </div>
+          <div class="api-links">
+            <a href="https://ion.cesium.com/tokens" target="_blank" rel="noopener" class="link-btn">1. 點此用 Google 免費登入取 Token ↗</a>
+            <a href="https://console.cloud.google.com/apis/library/tile.googleapis.com" target="_blank" rel="noopener" class="link-btn secondary">或用 Google Cloud Key ↗</a>
+          </div>
         </div>
-        <div class="feature-item">
-          <strong>雙視角擬真壓車物理</strong>
-          <span>支援「第一人稱龍頭 TFT 液晶儀表視角」與「第三人稱追焦」，真實傾角回饋與逆操舵動態</span>
+        <div class="api-input-row">
+          <input id="api-key-input" type="password" placeholder="••••••••••••••••••••••••••••（已內建隱碼授權並自動啟用 Google 3D 實景；如需改用自訂金鑰可貼於此）" autocomplete="off" />
+          <button id="btn-toggle-key-vis" class="ghost-btn" type="button">顯示</button>
+          <button id="btn-apply-key" class="apply-btn" type="button">套用自訂金鑰</button>
         </div>
-        <div class="feature-item">
-          <strong>台灣在地街景與日夜天氣</strong>
-          <span>省道綠底路牌、超商霓虹、廟宇牌樓、明隧道、小黃與藍色發財車流、高山雲海與午後陣雨</span>
+        <div id="api-status-msg" class="api-status">⏳ 正在自動啟用內建 Google Photorealistic 3D Tiles 台灣全立體實景授權...</div>
+      </div>
+
+      <!-- 出發路段與車色塗裝選擇 -->
+      <div class="config-grid">
+        <div class="config-field">
+          <label for="stage-select">📍 選擇台灣真實出發路段（16 大經典山海公路，進入後亦可搜尋全台任意地址）：</label>
+          <select id="stage-select"></select>
+        </div>
+
+        <div class="config-field">
+          <label>🏍️ 仿賽重機 PBR 金屬清漆塗裝：</label>
+          <div class="livery-row">
+            <button class="livery-chip active" data-color="#dc162e" data-accent="#f8fafc" style="--c:#dc162e">杜卡迪烈焰紅</button>
+            <button class="livery-chip" data-color="#1d4ed8" data-accent="#38bdf8" style="--c:#1d4ed8">雅馬哈廠隊藍</button>
+            <button class="livery-chip" data-color="#16a34a" data-accent="#bef264" style="--c:#16a34a">川崎萊姆綠</button>
+            <button class="livery-chip" data-color="#18181b" data-accent="#f59e0b" style="--c:#27272a">黑金碳纖特仕</button>
+            <button class="livery-chip" data-color="#f8fafc" data-accent="#ef4444" style="--c:#e2e8f0">珍珠白紅紀念</button>
+          </div>
         </div>
       </div>
 
-      <div class="bike-Customization">
-        <span class="cust-label">選擇愛車塗裝：</span>
-        <button class="livery-btn active" data-color="#e11d48" style="--swatch:#e11d48">熱血赤紅</button>
-        <button class="livery-btn" data-color="#2563eb" style="--swatch:#2563eb">廠隊寶藍</button>
-        <button class="livery-btn" data-color="#16a34a" style="--swatch:#16a34a">萊姆競技綠</button>
-        <button class="livery-btn" data-color="#f59e0b" style="--swatch:#f59e0b">日落消光金</button>
-        <button class="livery-btn" data-color="#27272a" style="--swatch:#52525b">暗夜碳纖黑</button>
-      </div>
+      <button id="btn-start-game" class="cta-launch">發動引擎・進入 1:1 真實台灣公路</button>
 
-      <div class="start-location-row">
-        <label for="start-landmark-select">出發地點：</label>
-        <select id="start-landmark-select"></select>
-      </div>
-
-      <button id="btn-start-ride" class="primary-cta">發動引擎・開始環島</button>
-
-      <div class="controls-hint">
-        <span><kbd>W</kbd>/<kbd>↑</kbd> 油門</span>
-        <span><kbd>S</kbd>/<kbd>↓</kbd> 煞車/倒車</span>
-        <span><kbd>A</kbd><kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> 壓車轉向</span>
-        <span><kbd>Shift</kbd> 降檔補油全開</span>
-        <span><kbd>C</kbd> 切換第一/第三人稱</span>
-        <span><kbd>P</kbd> 景點打卡拍照</span>
-        <span><kbd>M</kbd> 展開全島地圖</span>
-        <span><kbd>H</kbd> 喇叭/閃超車燈</span>
+      <div class="keybind-bar">
+        <span><kbd>W</kbd><kbd>S</kbd> 油門/煞車</span>
+        <span><kbd>A</kbd><kbd>D</kbd> 逆操舵壓彎</span>
+        <span><kbd>Shift</kbd> 全油門衝刺</span>
+        <span><kbd>C</kbd> 第一人稱龍頭 / 第三人稱追焦</span>
+        <span><kbd>G</kbd> 彎道循跡輔助</span>
+        <span><kbd>M</kbd> 全台實景傳送與搜尋</span>
+        <span><kbd>N</kbd> 地面導航光帶</span>
+        <span><kbd>R</kbd> 重新貼合路面</span>
+        <span><kbd>P</kbd> 實景紀念照</span>
       </div>
     </div>
   </div>
 
-  <!-- 頂部環境與路段資訊列 -->
+  <!-- 頂部 HUD 導航與實景狀態列 -->
   <header id="hud-top" class="hud-hidden">
-    <div class="road-banner">
-      <div id="hud-highway-shield" class="tw-highway-badge brown">環島1號線</div>
-      <div class="road-text">
-        <div id="hud-region-name" class="region-title">台北市・信義區</div>
-        <div id="hud-next-landmark" class="next-stop">前方地標：基隆北海岸・九份山城 (1.8 km)</div>
+    <div class="nav-sign-card">
+      <div id="hud-badge" class="tw-shield">台9線</div>
+      <div class="nav-texts">
+        <div id="hud-location" class="loc-main">蘇花公路・清水斷崖</div>
+        <div id="hud-nav-hint" class="loc-sub">OSRM 真實道路導航連線中...</div>
       </div>
     </div>
 
-    <div class="env-toolbar">
-      <div class="env-stat">
-        <span class="stat-label">海拔</span>
-        <strong id="hud-altitude">18 m</strong>
-      </div>
-      <div class="env-stat">
-        <span class="stat-label">時間</span>
-        <strong id="hud-clock">16:30</strong>
-      </div>
-      <div class="env-stat">
-        <span class="stat-label">環島集章</span>
-        <strong id="hud-stamps">0 / 13</strong>
-      </div>
+    <!-- 全台任意地點即時搜尋列 -->
+    <form id="search-form" class="search-bar">
+      <input id="search-input" type="text" placeholder="搜尋全台任意路名/景點 (例：阿婆灣、不厭亭、136縣道、西門町)..." />
+      <button type="submit">瞬移前往</button>
+    </form>
 
-      <div class="quick-btns">
-        <button id="btn-camera" class="hud-btn" title="切換視角 (C)">視角：第三人稱</button>
-        <button id="btn-time" class="hud-btn" title="切換時段 (T)">時段：黃金夕陽</button>
-        <button id="btn-weather" class="hud-btn" title="切換天氣 (G)">天氣：晴朗</button>
-        <button id="btn-audio" class="hud-btn" title="引擎音效開關">🔊 音效</button>
-        <button id="btn-passport" class="hud-btn accent-btn" title="環島地圖與快速傳送 (M)">🗺️ 全島地圖</button>
-        <button id="btn-photo" class="hud-btn photo-btn" title="景點打卡拍照 (P)">📸 打卡</button>
+    <div class="top-controls">
+      <div class="metric-box">
+        <span>真實海拔</span>
+        <strong id="hud-alt">18 m</strong>
       </div>
+      <div class="metric-box">
+        <span>實景模式</span>
+        <strong id="hud-mode-tag">國土航拍 3D</strong>
+      </div>
+      <button id="btn-cam" class="hud-pill" title="切換第一/第三人稱 (C)">🎥 第三人稱</button>
+      <button id="btn-assist" class="hud-pill active-pill" title="山道彎道循跡輔助 (G)">🧭 循跡輔助：開</button>
+      <button id="btn-time" class="hud-pill" title="切換台灣日照時段 (T)">☀️ 下午暖陽</button>
+      <button id="btn-sound" class="hud-pill" title="四缸聲浪開關">🔊 聲浪</button>
+      <button id="btn-stages" class="hud-pill highlight" title="16大經典環島路段與金鑰設定 (M)">🗺️ 環島路段 / 金鑰</button>
+      <button id="btn-snap" class="hud-pill gold-pill" title="拍下實景環島照片 (P)">📸 拍照</button>
     </div>
   </header>
 
-  <!-- 左側台灣即時 GPS 雷達地圖 -->
-  <aside id="minimap-panel" class="hud-hidden">
-    <div class="minimap-header">
-      <span>台灣環島 GPS 導航</span>
-      <span id="hud-compass">北 N</span>
+  <!-- 左下角真實台灣街道 GPS 導航地圖 (Leaflet + 國土測繪/OSM 街道圖) -->
+  <aside id="radar-card" class="hud-hidden">
+    <div class="radar-top">
+      <span id="hud-coords">25.0332°N, 121.5618°E</span>
+      <span id="hud-heading">東 90°</span>
     </div>
-    <canvas id="minimap-canvas" width="210" height="330"></canvas>
-    <div class="minimap-footer">
-      <span>環島里程 <strong id="hud-odometer">0.0</strong> km</span>
-      <button id="btn-reset-road" class="mini-action" title="回到最近車道中央 (R)">回正車道 (R)</button>
+    <div id="leaflet-minimap"></div>
+    <div class="radar-bottom">
+      <span>騎乘里程 <strong id="hud-odo">0.00</strong> km</span>
+      <button id="btn-reclamp" class="mini-btn" title="回正導航路線並重新貼合3D路面 (R)">回正路面 (R)</button>
     </div>
   </aside>
 
-  <!-- 地標打卡通知橫幅 -->
-  <div id="landmark-toast" class="landmark-toast hidden">
-    <div class="toast-stamp">台灣環島認證</div>
-    <div class="toast-body">
-      <h3 id="toast-title">抵達地標</h3>
-      <p id="toast-desc"></p>
-    </div>
-    <div class="toast-key">按 <kbd>P</kbd> 拍紀念照</div>
-  </div>
-
-  <!-- 岔路導航提示 -->
-  <div id="junction-prompt" class="junction-prompt hidden"></div>
-
-  <!-- 右下角重機數位液晶儀表板 -->
-  <section id="bike-Cluster" class="hud-hidden">
-    <div class="lean-gauge">
-      <span class="lean-label">傾角 LEAN</span>
-      <div class="lean-arc-wrap">
-        <div id="lean-indicator" class="lean-needle"></div>
+  <!-- 右下角次世代仿賽重機數位儀表 -->
+  <section id="cluster-card" class="hud-hidden">
+    <div class="lean-widget">
+      <span class="lbl">LEAN ANGLE</span>
+      <div class="lean-dial">
+        <div id="lean-bar" class="lean-needle"></div>
       </div>
-      <strong id="hud-lean-deg">0°</strong>
+      <strong id="hud-lean">0°</strong>
     </div>
 
-    <div class="main-tach">
-      <div class="rpm-bar-track">
-        <div id="hud-rpm-fill" class="rpm-bar-fill"></div>
+    <div class="tach-widget">
+      <div class="rpm-strip">
+        <div id="hud-rpm" class="rpm-fill"></div>
       </div>
-      <div class="speed-row">
-        <div class="gear-box">
-          <span class="gear-caption">GEAR</span>
+      <div class="cluster-main">
+        <div class="gear-pill">
+          <span>GEAR</span>
           <strong id="hud-gear">N</strong>
         </div>
-        <div class="speed-readout">
+        <div class="speed-box">
           <strong id="hud-speed">0</strong>
-          <span class="speed-unit">km/h</span>
+          <span>km/h</span>
         </div>
       </div>
-      <div class="rpm-scale">
-        <span>0</span><span>3</span><span>6</span><span>9</span><span class="redline">12</span><span class="redline">14k</span>
+      <div class="rpm-ticks">
+        <span>0</span><span>4</span><span>8</span><span>11</span><span class="red">14</span><span class="red">16k</span>
       </div>
     </div>
   </section>
 
-  <!-- 觸控 / 滑鼠輔助虛擬按鍵 (行動裝置或純滑鼠也可玩) -->
-  <div id="touch-controls" class="hud-hidden">
-    <div class="touch-left">
-      <button class="touch-btn" data-key="KeyA">◀ 左壓</button>
-      <button class="touch-btn" data-key="KeyD">右壓 ▶</button>
+  <!-- 狀態提示橫幅 -->
+  <div id="toast-banner" class="toast-banner hidden"></div>
+
+  <!-- 行動裝置觸控駕駛介面 -->
+  <div id="mobile-pad" class="hud-hidden">
+    <div class="pad-group">
+      <button class="pad-btn" data-key="KeyA">◀ 左壓</button>
+      <button class="pad-btn" data-key="KeyD">右壓 ▶</button>
     </div>
-    <div class="touch-right">
-      <button class="touch-btn brake" data-key="KeyS">煞車</button>
-      <button class="touch-btn throttle" data-key="KeyW">油門</button>
+    <div class="pad-group">
+      <button class="pad-btn brake" data-key="KeyS">煞車</button>
+      <button class="pad-btn gas" data-key="KeyW">油門</button>
     </div>
   </div>
 
-  <!-- 全島互動地圖與環島集章護照 Modal -->
-  <div id="map-modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-header">
+  <!-- 16 大真實台灣環島路段 & Google 3D 金鑰設定彈窗 -->
+  <div id="stages-modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
         <div>
-          <h2>台灣重機環島地圖 & 13 大地標集章護照</h2>
-          <p>點擊任一台灣地標可立即「快速傳送」至該路段體驗，或一路騎乘完成全島壯遊！</p>
+          <h2>🗺️ 台灣 16 大真實重機環島聖地 & Google 3D 實景設定</h2>
+          <p>點擊任一路段即可立即瞬移至真實經緯度座標，並自動規劃 OSRM 真實台灣道路導航路線！</p>
         </div>
-        <button id="btn-close-map" class="close-btn">✕</button>
+        <button id="btn-close-stages" class="icon-close">✕</button>
       </div>
-      <div class="modal-body">
-        <div class="big-map-wrap">
-          <canvas id="big-map-canvas" width="380" height="540"></canvas>
-        </div>
-        <div id="landmark-list" class="landmark-cards"></div>
+
+      <div class="modal-api-bar">
+        <input id="modal-api-input" type="password" placeholder="••••••••••••••••••••（已內建啟用 Google 3D 全立體實景；可選填覆寫自訂金鑰）" />
+        <button id="btn-modal-apply-key" class="apply-btn">套用自訂金鑰</button>
       </div>
+
+      <div id="stages-grid" class="stages-grid"></div>
     </div>
   </div>
 
-  <!-- 拍照打卡紀念明信片 Modal -->
+  <!-- 拍照紀念明信片彈窗 -->
   <div id="photo-modal" class="modal hidden">
-    <div class="modal-card photo-card">
-      <div class="modal-header">
-        <h2>📸 台灣環島重機紀念明信片</h2>
-        <button id="btn-close-photo" class="close-btn">✕</button>
+    <div class="modal-box photo-box">
+      <div class="modal-head">
+        <h2>📸 台灣真實街景環島紀念照</h2>
+        <button id="btn-close-photo" class="icon-close">✕</button>
       </div>
-      <div class="postcard-wrap">
-        <img id="postcard-img" alt="環島打卡照片" />
-      </div>
-      <div class="photo-actions">
-        <a id="btn-download-photo" class="primary-cta small" download="taiwan-moto-tour.png">下載紀念明信片</a>
-        <button id="btn-resume-from-photo" class="hud-btn">繼續騎乘</button>
+      <img id="snap-preview" alt="環島實景照" />
+      <div class="photo-btns">
+        <a id="btn-download-snap" class="cta-launch small" download="taiwan-moto-3d-real.png">下載高畫質紀念照</a>
+        <button id="btn-continue-ride" class="hud-pill">繼續騎乘</button>
       </div>
     </div>
   </div>
 
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
