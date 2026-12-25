@@ -1,0 +1,786 @@
+:root {
+  --bg-glass: rgba(12, 18, 28, 0.78);
+  --bg-glass-strong: rgba(10, 15, 25, 0.92);
+  --border-glass: rgba(255, 255, 255, 0.15);
+  --tw-green: #0b6e4f;
+  --tw-blue: #1d4ed8;
+  --tw-red: #dc2626;
+  --tw-brown: #854d0e;
+  --accent: #f59e0b;
+  --accent-hot: #fb7185;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #060b14;
+  color: var(--text-main);
+  font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+}
+
+#canvas-container {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+.hud-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+/* 台灣公路盾牌標誌 */
+.tw-highway-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-weight: 900;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+.tw-highway-badge.blue { background: var(--tw-blue); color: #fff; }
+.tw-highway-badge.red { background: var(--tw-red); color: #fff; }
+.tw-highway-badge.brown { background: var(--tw-brown); color: #fef3c7; }
+.tw-highway-badge.green { background: var(--tw-green); color: #fff; }
+
+/* 開場畫面 */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.55), rgba(3, 7, 18, 0.88));
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+  padding: 18px;
+}
+
+.overlay.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.hero-card {
+  max-width: 780px;
+  width: 100%;
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(9, 13, 22, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  padding: 28px 32px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+}
+
+.badge-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.hero-card h1 {
+  font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+}
+
+.hero-card h1 .accent {
+  font-family: 'Chakra Petch', sans-serif;
+  color: var(--accent);
+  font-style: italic;
+}
+
+.subtitle {
+  color: #cbd5e1;
+  font-size: 0.95rem;
+  margin-top: 6px;
+  margin-bottom: 18px;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.feature-item {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.feature-item strong {
+  color: #fbbf24;
+  font-size: 0.9rem;
+}
+
+.feature-item span {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.bike-Customization, .start-location-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.cust-label, .start-location-row label {
+  font-size: 0.88rem;
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.livery-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.livery-btn::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--swatch);
+  border: 1px solid rgba(255,255,255,0.6);
+}
+.livery-btn.active, .livery-btn:hover {
+  border-color: var(--accent);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fff;
+}
+
+#start-landmark-select {
+  flex: 1;
+  min-width: 240px;
+  background: rgba(15, 23, 42, 0.95);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+  font-family: inherit;
+}
+
+.primary-cta {
+  width: 100%;
+  padding: 14px 22px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(234, 88, 12, 0.42);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  text-decoration: none;
+  text-align: center;
+  display: inline-block;
+}
+.primary-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 34px rgba(234, 88, 12, 0.58);
+}
+.primary-cta.small {
+  width: auto;
+  padding: 10px 20px;
+  font-size: 0.95rem;
+}
+
+.controls-hint {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  justify-content: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f8fafc;
+  font-family: 'Chakra Petch', monospace;
+  font-size: 0.76rem;
+}
+
+/* 頂部台灣省道風格資訊列 */
+#hud-top {
+  position: fixed;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.road-banner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(135deg, rgba(11, 110, 79, 0.92), rgba(6, 78, 59, 0.92));
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 12px;
+  padding: 8px 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.region-title {
+  font-weight: 900;
+  font-size: 1.05rem;
+  letter-spacing: 0.03em;
+}
+
+.next-stop {
+  font-size: 0.77rem;
+  color: #d1fae5;
+}
+
+.env-toolbar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  padding: 7px 12px;
+  flex-wrap: wrap;
+}
+
+.env-stat {
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+}
+.env-stat .stat-label {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+.env-stat strong {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.95rem;
+  color: #f8fafc;
+}
+
+.quick-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hud-btn {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f1f5f9;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.hud-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.hud-btn.accent-btn {
+  background: rgba(37, 99, 235, 0.35);
+  border-color: rgba(96, 165, 250, 0.55);
+}
+.hud-btn.photo-btn {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: rgba(251, 191, 36, 0.6);
+}
+
+/* 左側台灣雷達小地圖 */
+#minimap-panel {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 20;
+  width: 226px;
+  background: var(--bg-glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-glass);
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.minimap-header, .minimap-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  padding: 2px 4px;
+}
+
+#hud-compass {
+  font-family: 'Chakra Petch', sans-serif;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 210px;
+  height: 330px;
+  border-radius: 9px;
+  margin: 5px 0;
+  background: #07192b;
+  cursor: pointer;
+}
+
+.mini-action {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+.mini-action:hover {
+  background: rgba(245, 158, 11, 0.3);
+}
+
+/* 右下角重機液晶儀表 */
+#bike-Cluster {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(155deg, rgba(10, 15, 26, 0.88), rgba(4, 7, 14, 0.94));
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  padding: 12px 18px;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.55);
+}
+
+.lean-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 72px;
+}
+
+.lean-label {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+
+.lean-arc-wrap {
+  position: relative;
+  width: 60px;
+  height: 36px;
+  margin: 4px 0;
+  border-top: 3px solid rgba(148, 163, 184, 0.35);
+  border-radius: 50% 50% 0 0;
+  display: flex;
+  justify-content: center;
+}
+
+.lean-needle {
+  width: 3px;
+  height: 28px;
+  background: var(--accent);
+  border-radius: 3px;
+  transform-origin: bottom center;
+  margin-top: 5px;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
+}
+
+#hud-lean-deg {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.9rem;
+  color: #fbbf24;
+}
+
+.main-tach {
+  width: 215px;
+}
+
+.rpm-bar-track {
+  width: 100%;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 99px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.rpm-bar-fill {
+  height: 100%;
+  width: 10%;
+  background: linear-gradient(90deg, #22d3ee 0%, #3b82f6 55%, #f59e0b 80%, #ef4444 95%);
+  transition: width 0.05s linear;
+}
+
+.speed-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.gear-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 4px 11px;
+}
+.gear-caption {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.6rem;
+  color: var(--text-muted);
+}
+#hud-gear {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 1.55rem;
+  color: #4ade80;
+  line-height: 1.05;
+}
+
+.speed-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+#hud-speed {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 2.85rem;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+.speed-unit {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.rpm-scale {
+  display: flex;
+  justify-content: space-between;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 0.65rem;
+  color: #64748b;
+  margin-top: 4px;
+}
+.rpm-scale .redline { color: #ef4444; }
+
+/* 地標打卡 Toast & 岔路提示 */
+.landmark-toast {
+  position: fixed;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.94));
+  border: 2px solid #f59e0b;
+  border-radius: 14px;
+  padding: 12px 20px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.35s, transform 0.35s;
+}
+.landmark-toast.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -14px);
+}
+.toast-stamp {
+  background: #dc2626;
+  color: #fff;
+  font-weight: 900;
+  font-size: 0.75rem;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px dashed rgba(255,255,255,0.75);
+}
+.toast-body h3 {
+  font-size: 1.05rem;
+  color: #fbbf24;
+}
+.toast-body p {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  max-width: 360px;
+}
+.toast-key {
+  font-size: 0.78rem;
+  color: #fde68a;
+}
+
+.junction-prompt {
+  position: fixed;
+  top: 162px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  background: rgba(11, 110, 79, 0.94);
+  border: 2px solid #fff;
+  color: #fff;
+  padding: 8px 18px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+}
+.junction-prompt.hidden {
+  display: none;
+}
+
+/* Modal 全島地圖與明信片 */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 7, 18, 0.82);
+  backdrop-filter: blur(8px);
+  padding: 18px;
+}
+.modal.hidden {
+  display: none;
+}
+.modal-card {
+  max-width: 960px;
+  width: 100%;
+  max-height: 90vh;
+  background: var(--bg-glass-strong);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+.modal-header h2 {
+  font-size: 1.3rem;
+  color: #fbbf24;
+}
+.modal-header p {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.close-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  color: #fff;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.modal-body {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 18px;
+  overflow-y: auto;
+}
+
+.big-map-wrap canvas {
+  border-radius: 12px;
+  background: #07192b;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+
+.landmark-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  max-height: 540px;
+  padding-right: 4px;
+}
+
+.lm-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lm-card.visited {
+  border-color: rgba(74, 222, 128, 0.6);
+  background: rgba(22, 163, 74, 0.12);
+}
+.lm-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.lm-card h4 {
+  font-size: 0.92rem;
+  color: #f8fafc;
+}
+.lm-stamp {
+  font-size: 0.68rem;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+}
+.lm-card.visited .lm-stamp {
+  background: #16a34a;
+  color: #fff;
+  font-weight: 700;
+}
+.lm-card p {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.lm-teleport-btn {
+  align-self: flex-start;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lm-teleport-btn:hover {
+  background: rgba(245, 158, 11, 0.4);
+  color: #fff;
+}
+
+.photo-card {
+  max-width: 760px;
+}
+.postcard-wrap {
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  margin-bottom: 14px;
+}
+.postcard-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.photo-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+/* 觸控輔助鍵 (窄螢幕才顯示) */
+#touch-controls {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .feature-grid { grid-template-columns: 1fr; }
+  .modal-body { grid-template-columns: 1fr; }
+  #minimap-panel { width: 155px; bottom: 92px; }
+  #minimap-canvas { width: 139px; height: 218px; }
+  #touch-controls {
+    position: fixed;
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    z-index: 25;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .touch-left, .touch-right {
+    display: flex;
+    gap: 8px;
+    pointer-events: auto;
+  }
+  .touch-btn {
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(15, 23, 42, 0.8);
+    color: #fff;
+    font-weight: 900;
+  }
+  .touch-btn.throttle { background: rgba(234, 88, 12, 0.8); }
+  .touch-btn.brake { background: rgba(220, 38, 38, 0.75); }
+}
