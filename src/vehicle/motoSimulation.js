@@ -189,11 +189,13 @@ export class RealWorldMotoSimulation {
     this.lon += dLon;
     this.odometerKm += Math.abs(stepMeters) / 1000;
 
-    // 4. 雙點採樣 Google 3D Tiles / 國土真實 DEM 路面高度與真實上下坡仰角
+    // 4. 雙點採樣 Google 3D Tiles / 國土真實 DEM 路面高度與真實上下坡仰角 (+0.07m 輪胎貼地餘裕避免吃進空拍路面微凸點)
     if (this.settleTimer > 0) this.settleTimer = Math.max(0, this.settleTimer - dt);
     const isSettling = this.settleTimer > 0 || absV < 0.8;
-    const sampledCenter = this.cesiumWorld.sampleRoadSurfaceHeight(this.lon, this.lat, this.groundHeight, isSettling);
-    this.groundHeight += (sampledCenter - this.groundHeight) * Math.min(1, dt * 15);
+    const sampledCenter = this.cesiumWorld.sampleRoadSurfaceHeight(this.lon, this.lat, this.groundHeight, isSettling) + 0.07;
+    // 上浮快速、下沉柔和，避免壓過空拍車體微凸點時劇烈上下震動
+    const followRate = sampledCenter > this.groundHeight ? 14 : 6;
+    this.groundHeight += (sampledCenter - this.groundHeight) * Math.min(1, dt * followRate);
 
     // 前輪前方 1.2m 高度差計算真實道路坡度角
     const aheadLat = this.lat + (Math.cos(this.headingRad) * 1.2 / EARTH_RADIUS_M) * (180 / Math.PI);
@@ -301,8 +303,8 @@ export class RealWorldMotoSimulation {
       const rightZ = Math.sin(bikeYawThree);
       const speedNorm = Math.min(1, this.getSpeedKmh() / 220);
 
-      const distBack = 3.65 + speedNorm * 0.65;
-      const camHeight = 1.56 - Math.abs(this.leanRad) * 0.22;
+      const distBack = 4.25 + speedNorm * 0.7;
+      const camHeight = 1.92 - Math.abs(this.leanRad) * 0.22;
       const swingOut = -this.leanRad * 0.72;
 
       const desiredPos = new THREE.Vector3(

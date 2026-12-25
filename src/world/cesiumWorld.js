@@ -176,6 +176,9 @@ export class CesiumTaiwanWorld {
       },
     });
 
+    // 開啟手機與高解析螢幕 Retina 2x 原生清晰度算繪 (解決預設 1.0 低解析度模糊問題！)
+    this.viewer.resolutionScale = Math.min(window.devicePixelRatio || 1, 2.0);
+
     // 疊加台灣國土測繪高解析正射影像與台灣中文路名透明圖層
     this.viewer.imageryLayers.addImageryProvider(nlscPhoto);
     const nlscLabels = new Cesium.UrlTemplateImageryProvider({
@@ -224,15 +227,15 @@ export class CesiumTaiwanWorld {
 
     const tileOpts = {
       showCreditsOnScreen: true,
-      // 手機版適度放寬 SSE 讓 3D 街景載入速度快 3 倍且不爆顯存！
-      maximumScreenSpaceError: this.isMobile ? 14 : 7,
-      cacheBytes: this.isMobile ? 256 * 1024 * 1024 : 512 * 1024 * 1024,
-      maximumCacheOverflowBytes: this.isMobile ? 128 * 1024 * 1024 : 512 * 1024 * 1024,
-      dynamicScreenSpaceError: true,
-      dynamicScreenSpaceErrorDensity: 0.00278,
-      dynamicScreenSpaceErrorFactor: 4.0,
-      skipLevelOfDetail: true,
-      immediatelyLoadDesiredLevelOfDetail: false,
+      // 高清街道精細度 (SSE 越小越清晰)，且嚴禁開啟 skipLevelOfDetail / dynamicScreenSpaceError 以免 Google 攝影測量父子圖磚重疊產生碎裂灰塊！
+      maximumScreenSpaceError: this.isMobile ? 3.5 : 2.0,
+      cacheBytes: this.isMobile ? 384 * 1024 * 1024 : 768 * 1024 * 1024,
+      maximumCacheOverflowBytes: this.isMobile ? 192 * 1024 * 1024 : 512 * 1024 * 1024,
+      dynamicScreenSpaceError: false,
+      skipLevelOfDetail: false,
+      preloadAncestors: true,
+      cullRequestsWhileMoving: true,
+      cullRequestsWhileMovingMultiplier: 10.0,
     };
 
     let tileset;
@@ -255,64 +258,23 @@ export class CesiumTaiwanWorld {
     const checkTilesVisible = () => {
       if (!this.googleTileset) return;
       const stats = this.googleTileset._statistics;
-      if ((stats && stats.numberOfTilesWithContentReady > 2) || this.googleTileset.tilesLoaded) {
+      // 一旦首塊 Google 3D 圖磚載入立即關閉底層橢球，避免雙層地形交錯
+      if ((stats && stats.numberOfTilesWithContentReady > 0) || this.googleTileset.tilesLoaded) {
         this.viewer.scene.globe.show = false;
       } else {
-        setTimeout(checkTilesVisible, 400);
+        setTimeout(checkTilesVisible, 250);
       }
     };
-    setTimeout(checkTilesVisible, 600);
+    setTimeout(checkTilesVisible, 300);
 
     return this.mode;
   }
 
-  // 在真實台灣道路上繪製半透明發光導航光帶
-  setNavigationRoute(coordsLonLat, currentGroundHeight = 20) {
+  // 不在 3D 實景天空與街道中畫干擾視覺的藍線 (導航路線僅乾淨顯示於左下角 2D 街道雷達地圖！)
+  setNavigationRoute(_coordsLonLat) {
     if (this.navEntity) {
       this.viewer.entities.remove(this.navEntity);
       this.navEntity = null;
-    }
-    if (!coordsLonLat || coordsLonLat.length < 2) return;
-
-    if (this.mode === 'nlsc_dem') {
-      const degreesArray = [];
-      for (const [lon, lat] of coordsLonLat) {
-        degreesArray.push(lon, lat);
-      }
-      this.navEntity = this.viewer.entities.add({
-        polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArray(degreesArray),
-          width: 7,
-          clampToGround: true,
-          material: new Cesium.PolylineGlowMaterialProperty({
-            glowPower: 0.28,
-            color: Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.82),
-          }),
-        },
-      });
-    } else {
-      // Google 3D Tiles 模式 (globe.show = false)：以真實高程 + 台灣大地水準面補償建立懸浮 3D 全息導航光帶，並搭配半透 depthFailMaterial
-      const degHeights = [];
-      for (const [lon, lat] of coordsLonLat) {
-        const demH = this.demCache.sampleElevationSync(lon, lat, 18);
-        degHeights.push(lon, lat, demH + 20.8);
-      }
-      const glowMat = new Cesium.PolylineGlowMaterialProperty({
-        glowPower: 0.28,
-        color: Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.82),
-      });
-      const failMat = new Cesium.PolylineGlowMaterialProperty({
-        glowPower: 0.3,
-        color: Cesium.Color.fromCssColorString('#00f0ff').withAlpha(0.28),
-      });
-      this.navEntity = this.viewer.entities.add({
-        polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArrayHeights(degHeights),
-          width: 7,
-          material: glowMat,
-          depthFailMaterial: failMat,
-        },
-      });
     }
   }
 
@@ -458,6 +420,19 @@ export class CesiumTaiwanWorld {
   // 轉換為真實台灣海拔公尺顯示 (若為 Google 3D Tiles 橢球高則扣回台灣平均大地水準面 +19.5m)
   toOrthometricAltitude(h) {
     return Math.max(1, Math.round(this.mode === 'google_3dtiles' ? h - 19.5 : h));
+  }
+
+  // 回傳目前視野內 Google 3D 圖磚是否已全部細化至最高解析度
+  getTileLoadingStatus() {
+    if (this.mode !== 'google_3dtiles' || !this.googleTileset) {
+      return { loaded: true, pending: 0 };
+    }
+    const stats = this.googleTileset._statistics;
+    const pending = (stats ? (stats.numberOfPendingRequests + stats.numberOfTilesProcessing) : 0);
+    return {
+      loaded: Boolean(this.googleTileset.tilesLoaded) && pending === 0,
+      pending,
+    };
   }
 
   render() {

@@ -445,6 +445,12 @@ class FormosaRealMotoApp {
     document.getElementById('hud-heading').textContent = `${dStr} ${Math.round(telemetry.headingDeg)}°`;
     document.getElementById('hud-odo').textContent = this.motoSim.odometerKm.toFixed(2);
 
+    if (this.cesiumWorld.mode === 'google_3dtiles') {
+      const st = this.cesiumWorld.getTileLoadingStatus();
+      document.getElementById('hud-mode-tag').textContent =
+        st.loaded ? 'Google 3D 超清就緒' : `3D 街景細化中(${st.pending})`;
+    }
+
     this.nav.updateMinimap(telemetry.lon, telemetry.lat, telemetry.headingDeg);
   }
 
